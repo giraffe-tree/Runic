@@ -2,6 +2,7 @@ use crate::error::{Result, RunicError};
 use crate::tools::{ExecuteCommandTool, ReadFileTool, ToolHandler, WriteFileTool};
 use crate::types::{Tool, ToolCall, ToolResult};
 use std::collections::HashMap;
+use tracing::{debug, error, info, instrument};
 
 /// Tool registry for managing and dispatching tools
 pub struct ToolRegistry {
@@ -26,12 +27,24 @@ impl ToolRegistry {
         registry.register(Box::new(WriteFileTool));
         registry.register(Box::new(ExecuteCommandTool));
 
+        debug!(
+            event = "tool_registry_init",
+            tool_count = registry.handlers.len(),
+            tools = ?registry.handlers.keys().collect::<Vec<_>>(),
+            "tool registry initialized"
+        );
+
         registry
     }
 
     /// Register a tool handler
     pub fn register(&mut self, handler: Box<dyn ToolHandler>) {
         let name = handler.name().to_string();
+        debug!(
+            event = "tool_registered",
+            tool_name = %name,
+            "tool registered"
+        );
         self.handlers.insert(name, handler);
     }
 
@@ -48,13 +61,48 @@ impl ToolRegistry {
     }
 
     /// Execute a tool call
+    #[instrument(skip(self, call), fields(tool_name = %call.function.name, tool_call_id = %call.id))]
     pub async fn execute(&self, call: &ToolCall) -> Result<ToolResult> {
-        let handler = self.handlers.get(&call.function.name).ok_or_else(|| {
-            RunicError::UnknownTool(call.function.name.clone())
+        let tool_name = &call.function.name;
+
+        let handler = self.handlers.get(tool_name).ok_or_else(|| {
+            error!(
+                event = "tool_not_found",
+                tool_name = %tool_name,
+                "unknown tool requested"
+            );
+            RunicError::UnknownTool(tool_name.clone())
         })?;
 
-        let output = handler.execute(call.function.arguments.clone()).await?;
+        debug!(
+            event = "tool_execution_start",
+            tool_name = %tool_name,
+            tool_call_id = %call.id,
+            arguments = %call.function.arguments,
+            "starting tool execution"
+        );
 
-        Ok(ToolResult::success(&call.id, output))
+        match handler.execute(call.function.arguments.clone()).await {
+            Ok(output) => {
+                info!(
+                    event = "tool_execution_success",
+                    tool_name = %tool_name,
+                    tool_call_id = %call.id,
+                    output_len = output.len(),
+                    "tool execution successful"
+                );
+                Ok(ToolResult::success(&call.id, output))
+            }
+            Err(e) => {
+                error!(
+                    event = "tool_execution_failed",
+                    tool_name = %tool_name,
+                    tool_call_id = %call.id,
+                    error = %e,
+                    "tool execution failed"
+                );
+                Err(e)
+            }
+        }
     }
 }

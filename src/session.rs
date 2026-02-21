@@ -1,15 +1,10 @@
 use crate::types::{Message, Role, ToolResult};
+use tracing::{debug, info};
 
 /// Session for managing conversation history
 pub struct Session {
     messages: Vec<Message>,
     max_history: usize,
-}
-
-impl Default for Session {
-    fn default() -> Self {
-        Self::new(None)
-    }
 }
 
 impl Session {
@@ -18,7 +13,19 @@ impl Session {
         let mut messages = Vec::new();
 
         if let Some(prompt) = system_prompt {
+            debug!(
+                event = "session_init",
+                has_system_prompt = true,
+                prompt_len = prompt.len(),
+                "session initialized with system prompt"
+            );
             messages.push(Message::new(Role::System, prompt));
+        } else {
+            debug!(
+                event = "session_init",
+                has_system_prompt = false,
+                "session initialized without system prompt"
+            );
         }
 
         Self {
@@ -29,7 +36,19 @@ impl Session {
 
     /// Add a message to the session
     pub fn add_message(&mut self, message: Message) {
+        let role = message.role;
+        let content_len = message.content.len();
         self.messages.push(message);
+        let total_messages = self.messages.len();
+
+        debug!(
+            event = "session_message_added",
+            role = ?role,
+            content_len = content_len,
+            total_messages = total_messages,
+            "message added to session"
+        );
+
         self.truncate_if_needed();
     }
 
@@ -62,10 +81,19 @@ impl Session {
             .first()
             .filter(|m| m.role == Role::System)
             .cloned();
+        let old_len = self.messages.len();
         self.messages.clear();
         if let Some(msg) = system_msg {
             self.messages.push(msg);
         }
+        let new_len = self.messages.len();
+
+        debug!(
+            event = "session_cleared",
+            old_len = old_len,
+            new_len = new_len,
+            "session cleared, keeping system prompt"
+        );
     }
 
     /// Truncate history if it exceeds max limit
@@ -81,12 +109,14 @@ impl Session {
             .filter(|m| m.role == Role::System)
             .cloned();
 
+        let old_len = self.messages.len();
         let start = self
             .messages
             .len()
             .saturating_sub(self.max_history)
             .max(system_msg.as_ref().map(|_| 1).unwrap_or(0));
 
+        let removed_count = start;
         let mut new_messages: Vec<_> = self.messages.drain(start..).collect();
 
         if let Some(sys) = system_msg {
@@ -94,5 +124,21 @@ impl Session {
         }
 
         self.messages = new_messages;
+        let new_len = self.messages.len();
+
+        info!(
+            event = "session_truncated",
+            old_len = old_len,
+            new_len = new_len,
+            removed_count = removed_count,
+            max_history = self.max_history,
+            "session history truncated"
+        );
+    }
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new(None)
     }
 }

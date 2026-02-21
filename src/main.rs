@@ -1,26 +1,21 @@
-mod agent;
-mod cli;
-mod config;
-mod error;
-mod model;
-mod session;
-mod tools;
-mod types;
-
-use agent::Agent;
-use cli::Cli;
-use config::Config;
-use model::create_provider;
+// Binary crate 入口
+// 使用 runic lib 暴露的 API
+use runic::agent::Agent;
+use runic::cli::Cli;
+use runic::config::Config;
+use runic::init_logging;
+use runic::model::create_provider;
 use tracing::{error, info};
+use std::io::{self, Write};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Initialize tracing
-    tracing_subscriber::fmt::init();
+    // Initialize logging system
+    init_logging();
 
-    info!("Starting Runic");
+    info!(event = "runic_start", version = env!("CARGO_PKG_VERSION"), "Runic starting");
 
-    // Parse CLI arguments
+    // Parse CLI argumen嗯ts
     let cli = Cli::parse_args();
 
     // Load configuration
@@ -28,6 +23,9 @@ async fn main() -> anyhow::Result<()> {
 
     // Create model provider
     let api_key = cli.api_key.unwrap_or_else(|| config.model.api_key.clone());
+    println!("DEBUG: api_key length = {}, first 4 chars = {:?}", api_key.len(), &api_key[..4.min(api_key.len())]);
+    println!("DEBUG: base_url = {:?}", config.model.base_url);
+
     let model = cli.model.unwrap_or_else(|| config.model.model.clone());
     let base_url = config.model.base_url.clone();
 
@@ -53,8 +51,57 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         None => {
-            // TODO: REPL mode
-            println!("REPL mode not yet implemented. Use -c to run a single command.");
+            // REPL mode
+            println!("Runic REPL - Type 'exit' or 'quit' to exit\n");
+
+            loop {
+                // Print prompt
+                print!("> ");
+                io::stdout().flush().expect("Failed to flush stdout");
+
+                // Read input
+                let mut input = String::new();
+                match io::stdin().read_line(&mut input) {
+                    Ok(0) => {
+                        // EOF (Ctrl+D)
+                        println!("\nExiting...");
+                        break;
+                    }
+                    Ok(_) => {
+                        let input = input.trim();
+
+                        // Skip empty input
+                        if input.is_empty() {
+                            continue;
+                        }
+
+                        // Exit commands
+                        if input.eq_ignore_ascii_case("exit")
+                            || input.eq_ignore_ascii_case("quit")
+                        {
+                            println!("Exiting...");
+                            break;
+                        }
+
+                        // Process the command
+                        match agent.run(input).await {
+                            Ok(response) => {
+                                println!("{}", response);
+                            }
+                            Err(e) => {
+                                error!("Agent error: {}", e);
+                                eprintln!("Error: {}", e);
+                            }
+                        }
+
+                        println!();
+                    }
+                    Err(e) => {
+                        error!("Failed to read input: {}", e);
+                        eprintln!("Error reading input: {}", e);
+                    }
+                }
+            }
         }
     }
 
