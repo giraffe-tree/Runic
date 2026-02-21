@@ -1,0 +1,32 @@
+# Rust
+/target
+**/*.rs.bk
+*.pdb
+
+# Cargo
+# 对于应用程序，保留 Cargo.lock；对于库，忽略它
+# 本项目是应用程序，保留 Cargo.lock
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+.runic/
+logs/
+*.log
+
+# Test artifacts
+/tmp/
+/test_output/
