@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::Parser;
 
 /// Runic - A Rust Code Agent Runtime
 #[derive(Parser, Debug)]
@@ -11,7 +11,7 @@ pub struct Cli {
     pub command: Option<String>,
 
     /// Configuration file path
-    #[arg(short, long)]
+    #[arg(short = 'f', long)]
     pub config: Option<String>,
 
     /// API key for model provider
